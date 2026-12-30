@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Steamworks;
 using Unisave.Facades;
@@ -36,124 +35,121 @@ namespace UnisaveFixture.SteamAuthentication
         /// </summary>
         public async void LoginViaSteam()
         {
-            // already waiting for a ticket
-            if (ticketPromise != null)
+            if (!isActiveAndEnabled || ticketPromise != null)
                 return;
-            
-            // get a ticket
-            (string ticket, HAuthTicket handle) = await GetSessionTicketAsync();
 
-            // send it to backend to resolve the ticket into Steam ID and login
-            await OnFacet<SteamLoginFacet>.CallAsync(
-                nameof(SteamLoginFacet.Login),
-                ticket
-            );
-            
-            // we don't need the ticket anymore
-            SteamUser.CancelAuthTicket(handle);
-            
-            // load the next scene
-            SceneManager.LoadScene(sceneAfterLogin);
+            try
+            {
+                string ticket = await GetSessionTicketAsync();
+                if (ticket == null || ticketHandle == HAuthTicket.Invalid)
+                    return;
+
+                // Send the ticket to the backend to resolve the Steam ID and log in.
+                await OnFacet<SteamLoginFacet>.CallAsync(
+                    nameof(SteamLoginFacet.Login),
+                    ticket
+                );
+
+                // OnDisable may have released the ticket while we were waiting.
+                if (ticketHandle != HAuthTicket.Invalid)
+                    SceneManager.LoadScene(sceneAfterLogin);
+            }
+            catch (OperationCanceledException) when (ticketHandle == HAuthTicket.Invalid)
+            {
+                // Disabled while waiting for the Steam callback.
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"Steam login failed: {e.GetType().Name}", this);
+            }
+            finally
+            {
+                ticketPromise = null;
+                ReleaseTicket();
+            }
         }
-        
-        
-        
-    // =========================================================================
-    //                    Don't worry about the code below
-    // =========================================================================
 
-    
-        
         #region "Session token obtaining"
-        
-        private TaskCompletionSource<(string, HAuthTicket)> ticketPromise;
-        private uint ticketHandle;
-        private string ticketHexString;
+
+        // Keep the attempt active until the backend has finished with the ticket.
+        private TaskCompletionSource<EResult> ticketPromise;
+        private HAuthTicket ticketHandle = HAuthTicket.Invalid;
+        private Callback<GetAuthSessionTicketResponse_t> callback;
 
         /// <summary>
-        /// Call this to obtain a session ticket, already encoded as hex string
+        /// Wait for Steam to validate the ticket before sending it to Unisave.
         /// </summary>
-        private Task<(string, HAuthTicket)> GetSessionTicketAsync()
+        private async Task<string> GetSessionTicketAsync()
         {
-            ticketPromise = new TaskCompletionSource<(string, HAuthTicket)>();
-            
-            const int bufferSize = 8 * 1024;
-            byte[] buffer = new byte[bufferSize];
+            if (!SteamManager.Initialized)
+            {
+                Debug.LogError("Steam is not initialized.", this);
+                return null;
+            }
 
-            // https://partner.steamgames.com/doc/api/ISteamUser#GetAuthSessionTicket
+            ticketPromise = new TaskCompletionSource<EResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            callback = Callback<GetAuthSessionTicketResponse_t>
+                .Create(SteamworksCallbackHandler);
+
+            byte[] buffer = new byte[8 * 1024];
             ticketHandle = SteamUser.GetAuthSessionTicket(
-                buffer,
-                bufferSize,
-                out uint length
-            ).m_HAuthTicket;
+                buffer, buffer.Length, out uint length
+            );
+            if (ticketHandle == HAuthTicket.Invalid)
+            {
+                Debug.LogError("Steam could not create a session ticket.", this);
+                return null;
+            }
 
-            ticketHexString = BitConverter
-                .ToString(buffer, 0, (int)length)
+            Task<EResult> validation = ticketPromise.Task;
+            Task timeout = Task.Delay(TimeSpan.FromSeconds(30));
+            if (await Task.WhenAny(validation, timeout) != validation)
+            {
+                Debug.LogError("Timed out waiting for a Steam session ticket.", this);
+                return null;
+            }
+
+            EResult result = await validation;
+            if (result != EResult.k_EResultOK)
+            {
+                Debug.LogError($"Steam session ticket failed: {result}", this);
+                return null;
+            }
+
+            return BitConverter.ToString(buffer, 0, (int)length)
                 .Replace("-", "");
-
-            return ticketPromise.Task;
         }
-        
-        /// <summary>
-        /// This will be called by Steamworks when the token is validated
-        /// </summary>
-        /// <param name="response"></param>
+
         public void SteamworksCallbackHandler(
             GetAuthSessionTicketResponse_t response
         )
         {
-            if (ticketPromise == null)
-                return;
-            
-            if (response.m_hAuthTicket.m_HAuthTicket != ticketHandle)
-                return;
-
-            if (response.m_eResult != EResult.k_EResultOK)
-            {
-                ticketPromise.SetException(
-                    new Exception(
-                        "Session ticket result wasn't OK, but: " +
-                        response.m_eResult
-                    )
-                );
-                return;
-            }
-            
-            ticketPromise.SetResult((ticketHexString, response.m_hAuthTicket));
-            ticketPromise = null;
+            if (response.m_hAuthTicket == ticketHandle)
+                ticketPromise?.TrySetResult(response.m_eResult);
         }
-        
-        #endregion
-    
-        #region "Steamworks callback registration"    
-        
-        /// <summary>
-        /// The Steamworks callback for session ticket receiving
-        /// </summary>
-        private Callback<GetAuthSessionTicketResponse_t> callback;
 
-        private void OnEnable()
-        {
-            ticketPromise = null;
-            
-            // register Steamworks callback
-            if (SteamManager.Initialized)
-            {
-                callback = Callback<GetAuthSessionTicketResponse_t>
-                    .Create(SteamworksCallbackHandler);
-            }
-        }
-        
         private void OnDisable()
         {
-            // un-register Steamworks callback
-            if (callback != null)
+            ticketPromise?.TrySetCanceled();
+            ReleaseTicket();
+        }
+
+        private void ReleaseTicket()
+        {
+            callback?.Dispose();
+            callback = null;
+
+            if (ticketHandle != HAuthTicket.Invalid)
             {
-                callback.Dispose();
-                callback = null;
+                HAuthTicket handle = ticketHandle;
+                ticketHandle = HAuthTicket.Invalid;
+                if (SteamManager.Initialized)
+                    SteamUser.CancelAuthTicket(handle);
             }
         }
-        
+
         #endregion
     }
 }
