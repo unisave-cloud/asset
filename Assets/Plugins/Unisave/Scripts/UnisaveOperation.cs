@@ -93,6 +93,15 @@ namespace Unisave
                 return;
             }
 
+            if (status == TaskStatus.Canceled)
+            {
+                Exception = new TaskCanceledException(operationTask);
+                IsDone = true;
+                InvokeCatchCallback();
+                FaultExternalTask();
+                return;
+            }
+
             if (status == TaskStatus.Faulted)
             {
                 // unwraps AggregateException if there is just one
@@ -121,8 +130,12 @@ namespace Unisave
         private bool IsCallerDisabled()
         {
             // if there was no caller, then finalization always happens
-            if (caller == null)
+            if (ReferenceEquals(caller, null))
                 return false;
+
+            // Unity also compares a destroyed component equal to null.
+            if (caller == null)
+                return true;
             
             // if the game object isn't active in the hierarchy,
             // the caller is disabled
@@ -319,7 +332,10 @@ namespace Unisave
                 return;
 
             // invoke all awaiters
-            externalTcs.TrySetException(Exception);
+            if (operationTask.IsCanceled)
+                externalTcs.TrySetCanceled();
+            else
+                externalTcs.TrySetException(Exception);
         }
     }
     

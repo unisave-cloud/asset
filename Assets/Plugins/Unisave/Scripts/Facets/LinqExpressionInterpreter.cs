@@ -94,7 +94,8 @@ namespace Unisave.Facets
             
             // === Interpret (up/down)casting and (un)boxing conversions ===
 
-            if (node.NodeType == ExpressionType.Convert)
+            if (node.NodeType == ExpressionType.Convert ||
+                node.NodeType == ExpressionType.ConvertChecked)
             {
                 // up-casting (e.g. string to object)
                 if (node.Type.IsAssignableFrom(node.Operand.Type))
@@ -114,8 +115,35 @@ namespace Unisave.Facets
                 if (node.Operand.Type == typeof(object))
                     return operand;
                 
-                // pass any unmatched conversion onto the Convert class,
-                // which handles all numeric conversions
+                // Convert.ChangeType rounds floating point values to the
+                // nearest integer. C# casts truncate towards zero instead.
+                if (operand is float || operand is double)
+                {
+                    double value = Convert.ToDouble(operand);
+                    bool check = node.NodeType == ExpressionType.ConvertChecked;
+                    switch (Type.GetTypeCode(node.Type))
+                    {
+                        case TypeCode.SByte:
+                            return check ? checked((sbyte)value) : unchecked((sbyte)value);
+                        case TypeCode.Byte:
+                            return check ? checked((byte)value) : unchecked((byte)value);
+                        case TypeCode.Int16:
+                            return check ? checked((short)value) : unchecked((short)value);
+                        case TypeCode.UInt16:
+                            return check ? checked((ushort)value) : unchecked((ushort)value);
+                        case TypeCode.Int32:
+                            return check ? checked((int)value) : unchecked((int)value);
+                        case TypeCode.UInt32:
+                            return check ? checked((uint)value) : unchecked((uint)value);
+                        case TypeCode.Int64:
+                            return check ? checked((long)value) : unchecked((long)value);
+                        case TypeCode.UInt64:
+                            return check ? checked((ulong)value) : unchecked((ulong)value);
+                        case TypeCode.Char:
+                            return check ? checked((char)value) : unchecked((char)value);
+                    }
+                }
+
                 return Convert.ChangeType(operand, node.Type);
             }
             
@@ -128,12 +156,6 @@ namespace Unisave.Facets
             
             switch (node.NodeType)
             {
-                // this block has been partially replaced and fine-tuned
-                // by the casting and boxing if-block above
-                case ExpressionType.Convert:
-                case ExpressionType.ConvertChecked:
-                    return Convert.ChangeType(operand, node.Type);
-                
                 case ExpressionType.Negate:
                 case ExpressionType.NegateChecked:
                     if (valueType == typeof(double)) return -(double) operand;
@@ -372,13 +394,20 @@ namespace Unisave.Facets
 
         private static object VisitNewArrayExpression(NewArrayExpression node)
         {
-            Array array = Array.CreateInstance(
-                node.Type.GetElementType() ?? throw new InterpretingException(
+            Type elementType = node.Type.GetElementType()
+                ?? throw new InterpretingException(
                     "Element type of new array expression is null."
-                ),
-                node.Expressions.Count
-            );
-            
+                );
+
+            if (node.NodeType == ExpressionType.NewArrayBounds)
+            {
+                int[] lengths = node.Expressions
+                    .Select(length => checked((int)Convert.ToUInt32(Visit(length))))
+                    .ToArray();
+                return Array.CreateInstance(elementType, lengths);
+            }
+
+            Array array = Array.CreateInstance(elementType, node.Expressions.Count);
             for (int i = 0; i < node.Expressions.Count; i++)
             {
                 object item = Visit(node.Expressions[i]);

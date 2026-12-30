@@ -91,33 +91,27 @@ namespace Unisave.HttpClient
         {
             // TODO: enforce SSL certificates
             
-            using var downloadHandler = new DownloadHandlerBuffer();
-
-            using var uploadHandler = (payload == null) ? null :
-                new UploadHandlerRaw(
-                    Encoding.UTF8.GetBytes(payload.ToString())
-                );
-
-            using UnityWebRequest request = new UnityWebRequest(
-                url,
-                method,
-                downloadHandler,
-                uploadHandler
-            );
-            
-            if (headers != null)
-                foreach (var pair in headers)
-                    request.SetRequestHeader(pair.Key, pair.Value);
-
-            if (payload != null)
+            using (var downloadHandler = new DownloadHandlerBuffer())
+            using (var uploadHandler = payload == null ? null :
+                new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload.ToString())))
+            using (var request = new UnityWebRequest(
+                url, method, downloadHandler, uploadHandler
+            ))
             {
-                request.SetRequestHeader("Accept", "application/json");
-                request.SetRequestHeader("Content-Type", "application/json");
-            }
+                if (headers != null)
+                    foreach (var pair in headers)
+                        request.SetRequestHeader(pair.Key, pair.Value);
 
-            yield return request.SendWebRequest();
-            
-            callback?.Invoke(request, downloadHandler);
+                if (payload != null)
+                {
+                    request.SetRequestHeader("Accept", "application/json");
+                    request.SetRequestHeader("Content-Type", "application/json");
+                }
+
+                yield return request.SendWebRequest();
+
+                callback?.Invoke(request, downloadHandler);
+            }
         }
     }
 }

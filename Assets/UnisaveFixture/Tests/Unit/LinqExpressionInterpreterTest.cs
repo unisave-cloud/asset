@@ -162,6 +162,42 @@ namespace UnisaveFixture.Tests.Unit
             );
         }
 
+        [TestCase(1.9)]
+        [TestCase(-1.9)]
+        [TestCase(2.5)]
+        public void FloatingPointCastsTruncate(double number)
+        {
+            float single = (float)number;
+            Assert.AreEqual((int)number, InterpretValue(() => (int)number));
+            Assert.AreEqual((int)single, InterpretValue(() => (int)single));
+            Assert.AreEqual((long)number, InterpretValue(() => checked((long)number)));
+        }
+
+        [Test]
+        public void CheckedCastsRejectOverflow()
+        {
+            double number = 256.75;
+            Assert.Throws<OverflowException>(() =>
+                InterpretValue(() => checked((byte)number))
+            );
+        }
+
+        [Test]
+        public void ArrayBoundsAreLengthsAndNotInitializers()
+        {
+            int length = 3;
+            CollectionAssert.AreEqual(new int[3], InterpretValue(() => new int[length]));
+            CollectionAssert.AreEqual(new[] { 3 }, InterpretValue(() => new[] { length }));
+            Assert.AreEqual(0, InterpretValue(() => new string[0]).Length);
+            var matrix = InterpretValue(() => new string[length, 2]);
+            Assert.AreEqual(length, matrix.GetLength(0));
+            Assert.AreEqual(2, matrix.GetLength(1));
+            Assert.IsNull(matrix[1, 1]);
+
+            length = -1;
+            Assert.Throws<OverflowException>(() => InterpretValue(() => new int[length]));
+        }
+
         [Test]
         public void BoxingValueTypes()
         {

@@ -67,12 +67,12 @@ namespace Unisave.Heapstore
         /// </summary>
         /// <param name="throwIfMissing">Throw if the document does not exist</param>
         /// <typeparam name="T">Type to which to convert the document</typeparam>
-        /// <returns>The document or null if missing</returns>
+        /// <returns>The converted document or default(T) if missing</returns>
         public UnisaveOperation<T> GetAs<T>(bool throwIfMissing = false)
         {
             return new UnisaveOperation<T>(Caller, async () => {
                 Document document = await GetAsync(throwIfMissing);
-                return document.As<T>();
+                return document == null ? default(T) : document.As<T>();
             });
         }
 

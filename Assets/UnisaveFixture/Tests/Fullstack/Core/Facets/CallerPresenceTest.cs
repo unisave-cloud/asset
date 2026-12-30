@@ -43,6 +43,24 @@ namespace UnisaveFixture.Tests.Fullstack.Core.Facets
         }
         
         [UnityTest]
+        public IEnumerator DestroyedCallerDoesNotReceiveCompletion()
+        {
+            var source = new TaskCompletionSource<int>();
+            var operation = new Unisave.UnisaveOperation<int>(myCaller, source.Task);
+            bool called = false;
+            operation.Then(_ => called = true);
+            Task<int> task = operation.Async();
+
+            Object.Destroy(myCaller);
+            yield return null;
+            source.SetResult(42);
+
+            Assert.IsTrue(operation.IsDone);
+            Assert.IsFalse(called);
+            Assert.IsFalse(task.IsCompleted);
+        }
+
+        [UnityTest]
         public IEnumerator ItCanPingFacet()
         {
             bool thenCalled = false;

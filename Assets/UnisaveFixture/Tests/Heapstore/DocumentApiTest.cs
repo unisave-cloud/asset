@@ -50,6 +50,8 @@ namespace UnisaveFixture.Tests.Heapstore
             // no collection --> returns null
             Document document = await caller.Document("players/peter").Get();
             Assert.IsNull(document);
+            Assert.IsNull(await caller.Document("players/peter").GetAs<Player>());
+            Assert.AreEqual(0, await caller.Document("players/peter").GetAs<int>());
             
             // create collection
             await caller.CallFacet((RawAqlFacet f) =>
