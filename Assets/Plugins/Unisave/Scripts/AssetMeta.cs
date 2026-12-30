@@ -8,7 +8,7 @@ namespace Unisave
         /// <summary>
         /// Version of the asset
         /// </summary>
-        public static readonly string Version = "0.14.1";
+        public static readonly string Version = "0.14.2";
         
         /// <summary>
         /// UTM link tracking parameters when redirecting to the website

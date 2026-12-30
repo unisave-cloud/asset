@@ -1,9 +1,15 @@
-﻿using System;
+﻿// Modified for Unity 6.4+ asset creation callbacks. Older editors keep the original API.
+using System;
 using UnityEngine;
 using UnityEditor;
 using System.IO;
 using Unisave.Editor.BackendFolders;
 using Unisave.BackendFolders;
+#if UNITY_6000_4_OR_NEWER
+using CreationAction = UnityEditor.ProjectWindowCallback.AssetCreationEndAction;
+#else
+using CreationAction = UnityEditor.ProjectWindowCallback.EndNameEditAction;
+#endif
 
 namespace Unisave.Editor
 {
@@ -284,7 +290,7 @@ namespace Unisave.Editor
             if (Selection.activeObject == null)
                 return "Assets";
 
-            var path = AssetDatabase.GetAssetPath(Selection.activeObject.GetInstanceID());
+            var path = AssetDatabase.GetAssetPath(Selection.activeObject);
 
             if (File.Exists(path))
                 return Path.GetDirectoryName(path);
@@ -300,7 +306,7 @@ namespace Unisave.Editor
             if (Selection.activeObject == null)
                 return null;
 
-            var path = AssetDatabase.GetAssetPath(Selection.activeObject.GetInstanceID());
+            var path = AssetDatabase.GetAssetPath(Selection.activeObject);
 
             if (Directory.Exists(path))
                 return path;
@@ -314,7 +320,11 @@ namespace Unisave.Editor
         private static void CreateAsset(string defaultPathName, Texture2D icon, Action<string> callback)
         {
             ProjectWindowUtil.StartNameEditingIfProjectWindowExists(
+#if UNITY_6000_4_OR_NEWER
+                EntityId.None,
+#else
                 0,
+#endif
                 ScriptableObject.CreateInstance<CreateAssetCallback>().SetCallback(callback),
                 defaultPathName,
                 icon,
@@ -323,7 +333,7 @@ namespace Unisave.Editor
         }
 
         // inherits indirectly from ScriptableObject, so cannot be created using constructor
-        private class CreateAssetCallback : UnityEditor.ProjectWindowCallback.EndNameEditAction
+        private class CreateAssetCallback : CreationAction
         {
             private Action<string> callback;
 
@@ -333,7 +343,11 @@ namespace Unisave.Editor
                 return this;
             }
 
+#if UNITY_6000_4_OR_NEWER
+            public override void Action(EntityId entityId, string pathName, string resourceFile)
+#else
             public override void Action(int instanceId, string pathName, string resourceFile)
+#endif
             {
                 callback(pathName);
             }

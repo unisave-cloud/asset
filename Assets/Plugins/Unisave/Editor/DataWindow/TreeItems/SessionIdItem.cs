@@ -1,6 +1,11 @@
+// Modified for Unity 6.2+ generic trees. Unisave allocates integer row IDs locally.
 using Unisave.Sessions;
 using UnityEditor;
+#if UNITY_6000_2_OR_NEWER
+using TreeViewItem = UnityEditor.IMGUI.Controls.TreeViewItem<int>;
+#else
 using UnityEditor.IMGUI.Controls;
+#endif
 using UnityEngine;
 
 namespace Unisave.Editor.DataWindow.TreeItems
