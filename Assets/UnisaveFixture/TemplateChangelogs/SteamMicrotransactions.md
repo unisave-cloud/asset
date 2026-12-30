@@ -1,6 +1,18 @@
 # Steam microtransactions
 
 
+## Unreleased
+
+New transactions use `authorized`. Existing documents may contain
+`auhorized`. The public `state` field keeps the original stored value.
+Use `SteamTransactionEntity.IsAuthorizedState(order.state)` in memory.
+For database filters, compare `state` with both `AuthorizedState` and
+`LegacyAuthorizedState` using an OR. No data migration is required.
+
+Projects that already generated this template can copy the updated constants
+and helper into their existing entity without replacing custom product code.
+
+
 ## 0.9.2
 
 Added ID of the authenticated player's entity.

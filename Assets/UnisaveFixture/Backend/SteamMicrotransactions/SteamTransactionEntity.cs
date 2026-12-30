@@ -101,7 +101,14 @@ namespace UnisaveFixture.Backend.SteamMicrotransactions
         /// The transaction has been authorized by the player
         /// but the virtual products have not yet been given to the player
         /// </summary>
-        public const string AuthorizedState = "auhorized";
+        public const string AuthorizedState = "authorized";
+
+        // Older games stored the misspelled value in the public state field.
+        // Match both spellings in support tools and database filters.
+        public const string LegacyAuthorizedState = "auhorized";
+
+        public static bool IsAuthorizedState(string value)
+            => value == AuthorizedState || value == LegacyAuthorizedState;
             
         /// <summary>
         /// The transaction has been aborted by the player,
